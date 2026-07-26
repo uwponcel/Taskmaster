@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.3.0
+
+### Added
+
+- Optional subtasks that do not block parent-task completion
+- Clear optional markers in the subtask editor and expanded task rows
+
+### Improved
+
+- Optional subtask activity no longer changes the parent task's reset anchor
+
 ## v2.2.0
 
 ### Added

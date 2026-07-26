@@ -41,7 +41,8 @@ namespace Taskmaster.Tests.Services
             {
                 Name = "child",
                 ClipboardContent = "[&subtask]",
-                Order = 4
+                Order = 4,
+                IsOptional = true
             });
             tab.Tasks.Add(task);
             store.Tabs.Add(tab);
@@ -58,6 +59,7 @@ namespace Taskmaster.Tests.Services
             Assert.Single(loaded.Subtasks);
             Assert.Equal("[&subtask]", loaded.Subtasks[0].ClipboardContent);
             Assert.Equal(4, loaded.Subtasks[0].Order);
+            Assert.True(loaded.Subtasks[0].IsOptional);
             Assert.Equal(task.Id, loaded.Id);
         }
 
@@ -147,6 +149,21 @@ namespace Taskmaster.Tests.Services
 
             Assert.Equal(TaskStoreLoadOutcome.LoadedPrimary, result.Outcome);
             Assert.Equal("Legacy", store.Tabs[0].Name);
+            Assert.False(store.ReadOnly);
+        }
+
+        [Fact]
+        public void Load_V2DataStillLoadsWithRequiredSubtasks()
+        {
+            File.WriteAllText(
+                TasksPath,
+                "{\"Version\":2,\"Tabs\":[{\"Name\":\"Legacy\",\"Tasks\":[{\"Name\":\"Parent\",\"Subtasks\":[{\"Name\":\"Required\"}]}]}]}");
+
+            var store = new TaskStore(_dir);
+            var result = store.Load();
+
+            Assert.Equal(TaskStoreLoadOutcome.LoadedPrimary, result.Outcome);
+            Assert.False(store.Tabs[0].Tasks[0].Subtasks[0].IsOptional);
             Assert.False(store.ReadOnly);
         }
 

@@ -140,20 +140,17 @@ namespace Taskmaster.UI
             if (parent?.Subtasks == null || !parent.Subtasks.Contains(subtask)) return;
 
             PreserveScrollDistance();
+            bool wasDone = parent.IsDone;
+            bool hadSubtasks = parent.HasSubtasks;
+            bool hadRequiredSubtasks = parent.HasRequiredSubtasks;
             parent.Subtasks.Remove(subtask);
 
             var nowUtc = DateTime.UtcNow;
-            if (parent.HasSubtasks)
-            {
-                parent.SyncGroupAnchor(nowUtc);
-            }
-            else
-            {
-                parent.CurrentCount = 0;
-                parent.LastCompletedUtc = null;
-                parent.LastActivityUtc = null;
-                parent.EnsureDurationAnchor(nowUtc);
-            }
+            parent.ReconcileSubtaskStructure(
+                wasDone,
+                hadSubtasks,
+                hadRequiredSubtasks,
+                nowUtc);
 
             AfterMutation();
         }
@@ -217,7 +214,7 @@ namespace Taskmaster.UI
 
             foreach (var task in orderedTasks)
             {
-                if (_hideDone && task.IsDone && task.Id != _editingTaskId) continue;
+                if (_hideDone && task.IsFullyDone && task.Id != _editingTaskId) continue;
                 _selectableTaskIds.Add(task.Id);
                 AddRow(task, isSubtask: false, nowUtc);
 
@@ -287,8 +284,19 @@ namespace Taskmaster.UI
             // Right-click is context-menu only (see TaskRow.OnRightMouseButtonPressed).
             row.ToggleRequested += () =>
             {
-                if (task.IsDone) task.UncheckAll(); else task.Increment(DateTime.UtcNow);
-                (parent ?? task).SyncGroupAnchor(DateTime.UtcNow);
+                if (task.IsDone)
+                {
+                    if (task.HasSubtasks && !task.HasRequiredSubtasks)
+                        task.Decrement();
+                    else
+                        task.UncheckAll();
+                }
+                else
+                {
+                    task.Increment(DateTime.UtcNow);
+                }
+                if (parent == null || !task.IsOptional)
+                    (parent ?? task).SyncGroupAnchor(DateTime.UtcNow);
                 AfterMutation();
             };
             row.ExpandToggled += () =>

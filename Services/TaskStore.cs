@@ -32,7 +32,7 @@ namespace Taskmaster.Services
     {
         private static readonly Logger Logger = Logger.GetLogger<TaskStore>();
 
-        public const int CurrentVersion = 2;
+        public const int CurrentVersion = 3;
         private static readonly TimeSpan DebounceDelay = TimeSpan.FromSeconds(2);
 
         private readonly string _filePath;

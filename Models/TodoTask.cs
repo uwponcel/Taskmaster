@@ -33,10 +33,17 @@ namespace Taskmaster.Models
         /// <summary>Stamped on any progress; lets boundary resets clear partial counter progress.</summary>
         public DateTime? LastActivityUtc { get; set; }
 
+        /// <summary>Subtasks only: completion does not contribute to the parent.</summary>
+        public bool IsOptional { get; set; }
+
         public List<TodoTask> Subtasks { get; set; } = new List<TodoTask>();
 
         [JsonIgnore]
         public bool HasSubtasks => Subtasks != null && Subtasks.Count > 0;
+
+        [JsonIgnore]
+        public bool HasRequiredSubtasks =>
+            HasSubtasks && Subtasks.Any(s => !s.IsOptional);
 
         [JsonIgnore]
         public bool IsManagedPreset => PresetType != TaskPresetType.None;
@@ -51,23 +58,37 @@ namespace Taskmaster.Models
 
         [JsonIgnore]
         public bool IsDone => HasSubtasks
-            ? Subtasks.All(s => s.IsDone)
+            ? HasRequiredSubtasks
+                ? Subtasks.Where(s => !s.IsOptional).All(s => s.IsDone)
+                : CurrentCount >= TargetCount
             : CurrentCount >= TargetCount;
 
-        /// <summary>One click: +1 on a counter, complete on a plain task, complete-all on a parent.</summary>
+        [JsonIgnore]
+        public bool IsFullyDone => HasSubtasks
+            ? (!HasRequiredSubtasks ? CurrentCount >= TargetCount : true)
+              && Subtasks.All(s => s.IsFullyDone)
+            : CurrentCount >= TargetCount;
+
+        /// <summary>
+        /// One click: +1 on a counter, complete a plain task or all-optional parent,
+        /// and complete-all on a parent that has required subtasks.
+        /// </summary>
         public void Increment(DateTime nowUtc)
         {
-            if (HasSubtasks) { CompleteAll(nowUtc); return; }
+            if (HasRequiredSubtasks) { CompleteAll(nowUtc); return; }
             if (CurrentCount >= TargetCount) return;
             CurrentCount++;
             LastActivityUtc = nowUtc;
             if (CurrentCount >= TargetCount) LastCompletedUtc = nowUtc;
         }
 
-        /// <summary>Right-click: -1 on a counter, uncheck a plain task, uncheck-all on a parent.</summary>
+        /// <summary>
+        /// One uncheck: -1 on a counter, clear a plain task or all-optional parent,
+        /// and uncheck-all on a parent that has required subtasks.
+        /// </summary>
         public void Decrement()
         {
-            if (HasSubtasks) { UncheckAll(); return; }
+            if (HasRequiredSubtasks) { UncheckAll(); return; }
             if (CurrentCount <= 0) return;
             CurrentCount--;
             if (CurrentCount < TargetCount) LastCompletedUtc = null;
@@ -78,6 +99,12 @@ namespace Taskmaster.Models
             if (HasSubtasks)
             {
                 foreach (var s in Subtasks) s.CompleteAll(nowUtc);
+                if (!HasRequiredSubtasks && CurrentCount < TargetCount)
+                {
+                    CurrentCount = TargetCount;
+                    LastActivityUtc = nowUtc;
+                    LastCompletedUtc = nowUtc;
+                }
                 return;
             }
             if (CurrentCount >= TargetCount) return;
@@ -91,27 +118,61 @@ namespace Taskmaster.Models
             if (HasSubtasks)
             {
                 foreach (var s in Subtasks) s.UncheckAll();
-                return;
             }
             CurrentCount = 0;
             LastCompletedUtc = null;
         }
 
         /// <summary>
-        /// A task with subtasks never stamps its own LastCompletedUtc/LastActivityUtc -
-        /// Increment/CompleteAll/UncheckAll all cascade straight into the children and
-        /// return early. Left alone, that timestamp is whatever it was before subtasks
-        /// existed (or never set), so a Duration schedule on the group - which reads
-        /// LastCompletedUtc as its one anchor - drifts from reality. Call this after any
-        /// subtask mutation to keep the parent's own anchor equal to "the moment this
-        /// group's completion state last changed," so the whole group shares one
-        /// cooldown instead of each subtask running its own from when it was checked.
+        /// Required-subtask groups derive completion from their children but use the
+        /// parent's timestamp as the shared reset anchor. Call this after required-child
+        /// mutations so that anchor follows the group's completion state. All-optional
+        /// groups keep independent parent progress and stamp themselves directly.
         /// </summary>
         public void SyncGroupAnchor(DateTime nowUtc)
         {
-            if (!HasSubtasks) return;
+            if (!HasRequiredSubtasks) return;
             LastActivityUtc = nowUtc;
-            LastCompletedUtc = IsDone ? nowUtc : (DateTime?)null;
+            if (IsDone)
+            {
+                if (!LastCompletedUtc.HasValue) LastCompletedUtc = nowUtc;
+            }
+            else
+            {
+                LastCompletedUtc = null;
+            }
+        }
+
+        public void ReconcileSubtaskStructure(
+            bool wasDone,
+            bool hadSubtasks,
+            bool hadRequiredSubtasks,
+            DateTime nowUtc)
+        {
+            if (HasSubtasks) TargetCount = 1;
+
+            if (HasRequiredSubtasks)
+            {
+                CurrentCount = 0;
+                SyncGroupAnchor(nowUtc);
+                return;
+            }
+
+            if (hadRequiredSubtasks || !hadSubtasks)
+            {
+                TargetCount = 1;
+                CurrentCount = wasDone ? 1 : 0;
+                if (wasDone)
+                {
+                    if (!LastCompletedUtc.HasValue) LastCompletedUtc = nowUtc;
+                }
+                else
+                {
+                    LastCompletedUtc = null;
+                }
+            }
+
+            if (!HasSubtasks) EnsureDurationAnchor(nowUtc);
         }
 
         /// <summary>

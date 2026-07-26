@@ -26,6 +26,7 @@ namespace Taskmaster.Tests.Services
             {
                 Assert.True(child.IsManagedPresetChild);
                 Assert.Equal(ResetScheduleType.Psna, child.Schedule);
+                Assert.False(child.IsOptional);
             });
         }
 
@@ -105,6 +106,12 @@ namespace Taskmaster.Tests.Services
             nestedPreset.Subtasks[0].Subtasks.Add(new TodoTask { Name = "Unexpected" });
             nested.Tasks.Add(nestedPreset);
             Assert.False(TaskPresetService.ValidateTab(nested));
+
+            var optional = new TodoTab { Name = "Optional" };
+            var optionalPreset = TaskPresetService.CreatePsna(0);
+            optionalPreset.Subtasks[0].IsOptional = true;
+            optional.Tasks.Add(optionalPreset);
+            Assert.False(TaskPresetService.ValidateTab(optional));
         }
     }
 }

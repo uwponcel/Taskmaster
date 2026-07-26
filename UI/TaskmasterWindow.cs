@@ -290,7 +290,7 @@ namespace Taskmaster.UI
         /// alongside individual completed tasks when hiding completed items - an empty tab is
         /// never hidden this way, only one whose tasks are all checked off.</summary>
         private bool ShouldHideTab(TodoTab tab) =>
-            _hideDone && tab.TotalCount > 0 && tab.DoneCount == tab.TotalCount;
+            _hideDone && tab.TotalCount > 0 && tab.Tasks.All(task => task.IsFullyDone);
 
         private TodoTab ActiveTab
         {
@@ -378,7 +378,7 @@ namespace Taskmaster.UI
             bool hasActiveTab = activeTab != null;
             bool hasTasks = activeTab?.Tasks.Count > 0;
             bool allTasksComplete =
-                hasTasks && activeTab.Tasks.All(task => task.IsDone);
+                hasTasks && activeTab.Tasks.All(task => task.IsFullyDone);
             _addTaskBtn.Enabled = !_locked && hasActiveTab;
             _addPresetBtn.Enabled = !_locked && hasActiveTab;
             _checkAllBtn.Enabled = hasTasks;
@@ -404,12 +404,12 @@ namespace Taskmaster.UI
             if (tab == null || tab.Tasks.Count == 0) return;
 
             var nowUtc = DateTime.UtcNow;
-            bool allTasksComplete = tab.Tasks.All(task => task.IsDone);
+            bool allTasksComplete = tab.Tasks.All(task => task.IsFullyDone);
             foreach (var task in tab.Tasks)
             {
                 if (allTasksComplete)
                     task.UncheckAll();
-                else if (!task.IsDone)
+                else if (!task.IsFullyDone)
                     task.CompleteAll(nowUtc);
                 task.SyncGroupAnchor(nowUtc);
             }
@@ -672,7 +672,7 @@ namespace Taskmaster.UI
                 var visibleSubtasks = parent.Subtasks
                     .Where(candidate =>
                         !_hideDone ||
-                        !candidate.IsDone ||
+                        !candidate.IsFullyDone ||
                         candidate == task)
                     .OrderBy(candidate => candidate.Order)
                     .ToList();
@@ -685,7 +685,7 @@ namespace Taskmaster.UI
                             parent.Subtasks,
                             task,
                             -1,
-                            candidate => !_hideDone || !candidate.IsDone));
+                            candidate => !_hideDone || !candidate.IsFullyDone));
 
                     var moveSubtaskToTop = menu.AddMenuItem("Move to top");
                     moveSubtaskToTop.Click += (s, e) => ReorderSubtask(parent, task, () =>
@@ -699,7 +699,7 @@ namespace Taskmaster.UI
                             parent.Subtasks,
                             task,
                             1,
-                            candidate => !_hideDone || !candidate.IsDone));
+                            candidate => !_hideDone || !candidate.IsFullyDone));
 
                     var moveSubtaskToBottom = menu.AddMenuItem("Move to bottom");
                     moveSubtaskToBottom.Click += (s, e) => ReorderSubtask(parent, task, () =>
@@ -716,7 +716,7 @@ namespace Taskmaster.UI
             var visibleTasks = tab.Tasks
                 .Where(candidate =>
                     !_hideDone ||
-                    !candidate.IsDone ||
+                    !candidate.IsFullyDone ||
                     candidate == task)
                 .OrderBy(candidate => candidate.Order)
                 .ToList();
@@ -836,7 +836,7 @@ namespace Taskmaster.UI
                     tab.Tasks,
                     task,
                     delta,
-                    candidate => !_hideDone || !candidate.IsDone))
+                    candidate => !_hideDone || !candidate.IsFullyDone))
                 return;
             MarkDirtyAndRefresh();
         }

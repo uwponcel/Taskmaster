@@ -204,6 +204,46 @@ namespace Taskmaster.Tests.Services
         }
 
         [Fact]
+        public void ApplyResets_DurationGroup_UsesSharedParentAnchor()
+        {
+            var parent = new TodoTask
+            {
+                Schedule = ResetScheduleType.Duration,
+                ResetDuration = TimeSpan.FromHours(1)
+            };
+            parent.Subtasks.Add(new TodoTask
+            {
+                Schedule = ResetScheduleType.Duration,
+                ResetDuration = TimeSpan.FromHours(1)
+            });
+            parent.Subtasks.Add(new TodoTask
+            {
+                Schedule = ResetScheduleType.Duration,
+                ResetDuration = TimeSpan.FromHours(1)
+            });
+
+            parent.Subtasks[0].Increment(Utc(2026, 7, 14, 12, 0));
+            parent.SyncGroupAnchor(Utc(2026, 7, 14, 12, 0));
+            parent.Subtasks[1].Increment(Utc(2026, 7, 14, 12, 30));
+            parent.SyncGroupAnchor(Utc(2026, 7, 14, 12, 30));
+
+            Assert.Equal(
+                0,
+                ResetEngine.ApplyResets(
+                    new[] { TabWith(parent) },
+                    Utc(2026, 7, 14, 13, 0)));
+            Assert.True(parent.IsDone);
+
+            Assert.Equal(
+                2,
+                ResetEngine.ApplyResets(
+                    new[] { TabWith(parent) },
+                    Utc(2026, 7, 14, 13, 30)));
+            Assert.False(parent.IsDone);
+            Assert.All(parent.Subtasks, subtask => Assert.Null(subtask.LastActivityUtc));
+        }
+
+        [Fact]
         public void ApplyResets_Subtasks_ResetIndividually()
         {
             var parent = Task(ResetScheduleType.DailyServer);
@@ -234,6 +274,51 @@ namespace Taskmaster.Tests.Services
             // The subtask resetting flips the group back to not-done - the parent's own
             // anchor (what a Duration schedule on the group would read) must follow.
             Assert.Null(parent.LastCompletedUtc);
+        }
+
+        [Fact]
+        public void ApplyResets_OptionalSubtaskReset_DoesNotChangeParentAnchor()
+        {
+            var completedAt = Utc(2026, 7, 14, 0, 30);
+            var parent = Task(ResetScheduleType.DailyServer);
+            var required = Task(ResetScheduleType.DailyServer);
+            required.Increment(completedAt);
+            var optional = Task(ResetScheduleType.DailyServer);
+            optional.IsOptional = true;
+            optional.Increment(Utc(2026, 7, 13, 23, 0));
+            parent.Subtasks.Add(required);
+            parent.Subtasks.Add(optional);
+            parent.SyncGroupAnchor(completedAt);
+
+            var n = ResetEngine.ApplyResets(
+                new[] { TabWith(parent) },
+                Utc(2026, 7, 14, 1, 0));
+
+            Assert.Equal(1, n);
+            Assert.True(parent.IsDone);
+            Assert.Equal(completedAt, parent.LastCompletedUtc);
+            Assert.Equal(completedAt, parent.LastActivityUtc);
+        }
+
+        [Fact]
+        public void ApplyResets_AllOptionalGroup_ResetsIndependentParentState()
+        {
+            var parent = Task(ResetScheduleType.DailyServer);
+            parent.Subtasks.Add(new TodoTask
+            {
+                Name = "optional",
+                IsOptional = true,
+                Schedule = ResetScheduleType.DailyServer
+            });
+            parent.Increment(Utc(2026, 7, 13, 23, 0));
+
+            var n = ResetEngine.ApplyResets(
+                new[] { TabWith(parent) },
+                Utc(2026, 7, 14, 1, 0));
+
+            Assert.Equal(1, n);
+            Assert.False(parent.IsDone);
+            Assert.False(parent.Subtasks[0].IsDone);
         }
     }
 }

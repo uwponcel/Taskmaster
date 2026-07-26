@@ -96,17 +96,72 @@ namespace Taskmaster.Services
             if (task.LastActivityUtc.HasValue && task.LastActivityUtc.Value > nowUtc)
                 task.LastActivityUtc = nowUtc;
 
+            if (task.HasSubtasks && task.Schedule == ResetScheduleType.Duration)
+                return ApplyDurationGroupReset(task, nowUtc);
+
             if (task.HasSubtasks)
             {
                 int applied = 0;
-                foreach (var s in task.Subtasks) applied += ApplyResetRecursive(s, nowUtc, localTz);
+                bool requiredChildReset = false;
+                foreach (var s in task.Subtasks)
+                {
+                    int childApplied = ApplyResetRecursive(s, nowUtc, localTz);
+                    applied += childApplied;
+                    if (!s.IsOptional && childApplied > 0) requiredChildReset = true;
+                }
                 // A subtask resetting can flip the group's IsDone, which is what the
                 // parent's own anchor (used for a Duration schedule on the group) needs
-                // to track - keep it in sync even when no user click triggered this.
-                if (applied > 0) task.SyncGroupAnchor(nowUtc);
+                // to track. Optional children intentionally do not affect that anchor.
+                if (requiredChildReset) task.SyncGroupAnchor(nowUtc);
+                if (!task.HasRequiredSubtasks)
+                    applied += ApplyResetToOwnState(task, nowUtc, localTz);
                 return applied;
             }
 
+            return ApplyResetToOwnState(task, nowUtc, localTz);
+        }
+
+        private static int ApplyDurationGroupReset(TodoTask task, DateTime nowUtc)
+        {
+            var boundary = LastBoundary(task, nowUtc);
+            if (!boundary.HasValue || nowUtc < boundary.Value) return 0;
+
+            int resetCount = CountProgressedLeaves(task);
+            if (!task.HasRequiredSubtasks && task.CurrentCount > 0) resetCount++;
+            if (resetCount == 0) return 0;
+
+            ClearProgressRecursive(task);
+            return resetCount;
+        }
+
+        private static int CountProgressedLeaves(TodoTask task)
+        {
+            if (task.HasSubtasks)
+            {
+                int count = 0;
+                foreach (var subtask in task.Subtasks)
+                    count += CountProgressedLeaves(subtask);
+                return count;
+            }
+
+            return task.CurrentCount > 0 || task.LastCompletedUtc.HasValue ? 1 : 0;
+        }
+
+        private static void ClearProgressRecursive(TodoTask task)
+        {
+            task.CurrentCount = 0;
+            task.LastCompletedUtc = null;
+            task.LastActivityUtc = null;
+            if (!task.HasSubtasks) return;
+            foreach (var subtask in task.Subtasks)
+                ClearProgressRecursive(subtask);
+        }
+
+        private static int ApplyResetToOwnState(
+            TodoTask task,
+            DateTime nowUtc,
+            TimeZoneInfo localTz)
+        {
             var boundary = LastBoundary(task, nowUtc, localTz);
             if (!boundary.HasValue) return 0;
 

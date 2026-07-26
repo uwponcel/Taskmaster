@@ -141,6 +141,7 @@ namespace Taskmaster.Services
                     child.TargetCount != 1 ||
                     child.LocalResetTime.HasValue ||
                     child.ResetDuration.HasValue ||
+                    child.IsOptional ||
                     child.HasSubtasks ||
                     child.Order != index)
                     return false;

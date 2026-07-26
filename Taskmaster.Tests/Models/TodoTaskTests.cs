@@ -78,14 +78,60 @@ namespace Taskmaster.Tests.Models
         }
 
         [Fact]
+        public void ParentTask_IncompleteOptionalSubtask_DoesNotBlockCompletion()
+        {
+            var parent = new TodoTask { Name = "crafting" };
+            parent.Subtasks.Add(new TodoTask { Name = "required" });
+            parent.Subtasks.Add(new TodoTask { Name = "when materials allow", IsOptional = true });
+
+            parent.Subtasks[0].Increment(Now);
+
+            Assert.True(parent.IsDone);
+            Assert.False(parent.Subtasks[1].IsDone);
+        }
+
+        [Fact]
+        public void ParentTask_AllOptionalSubtasks_RemainsToggleable()
+        {
+            var parent = new TodoTask { Name = "optional group" };
+            parent.Subtasks.Add(new TodoTask { Name = "optional", IsOptional = true });
+
+            Assert.False(parent.IsDone);
+
+            parent.Increment(Now);
+            Assert.True(parent.IsDone);
+            Assert.False(parent.Subtasks[0].IsDone);
+
+            parent.Decrement();
+            Assert.False(parent.IsDone);
+            Assert.False(parent.Subtasks[0].IsDone);
+        }
+
+        [Fact]
+        public void ParentTask_IncompleteOptionalSubtask_IsNotFullyDoneForBulkActions()
+        {
+            var parent = new TodoTask { Name = "crafting" };
+            parent.Subtasks.Add(new TodoTask { Name = "required", CurrentCount = 1 });
+            parent.Subtasks.Add(new TodoTask { Name = "optional", IsOptional = true });
+
+            Assert.True(parent.IsDone);
+            Assert.False(parent.IsFullyDone);
+
+            parent.CompleteAll(Now);
+
+            Assert.True(parent.IsFullyDone);
+        }
+
+        [Fact]
         public void ParentTask_CompleteAll_ChecksEveryChild()
         {
             var parent = new TodoTask();
             parent.Subtasks.Add(new TodoTask { TargetCount = 3 });
-            parent.Subtasks.Add(new TodoTask());
+            parent.Subtasks.Add(new TodoTask { IsOptional = true });
             parent.CompleteAll(Now);
             Assert.True(parent.IsDone);
             Assert.Equal(3, parent.Subtasks[0].CurrentCount);
+            Assert.True(parent.Subtasks[1].IsDone);
         }
 
         [Fact]
@@ -122,6 +168,110 @@ namespace Taskmaster.Tests.Models
             parent.SyncGroupAnchor(later);
             Assert.Null(parent.LastCompletedUtc);
             Assert.Equal(later, parent.LastActivityUtc);
+        }
+
+        [Fact]
+        public void SyncGroupAnchor_AlreadyDone_PreservesCompletionTime()
+        {
+            var parent = new TodoTask { LastCompletedUtc = Now };
+            parent.Subtasks.Add(new TodoTask { CurrentCount = 1 });
+            parent.Subtasks.Add(new TodoTask { IsOptional = true });
+
+            parent.SyncGroupAnchor(Now.AddMinutes(5));
+
+            Assert.Equal(Now, parent.LastCompletedUtc);
+            Assert.Equal(Now.AddMinutes(5), parent.LastActivityUtc);
+        }
+
+        [Fact]
+        public void SyncGroupAnchor_AllOptionalGroup_IsNoOp()
+        {
+            var parent = new TodoTask
+            {
+                CurrentCount = 1,
+                LastCompletedUtc = Now,
+                LastActivityUtc = Now
+            };
+            parent.Subtasks.Add(new TodoTask { IsOptional = true });
+
+            parent.SyncGroupAnchor(Now.AddMinutes(5));
+
+            Assert.Equal(Now, parent.LastCompletedUtc);
+            Assert.Equal(Now, parent.LastActivityUtc);
+        }
+
+        [Fact]
+        public void ReconcileSubtaskStructure_RemovingLastOptional_PreservesParentProgress()
+        {
+            var parent = new TodoTask
+            {
+                CurrentCount = 1,
+                LastCompletedUtc = Now,
+                LastActivityUtc = Now
+            };
+            parent.Subtasks.Add(new TodoTask { IsOptional = true });
+            bool wasDone = parent.IsDone;
+            bool hadSubtasks = parent.HasSubtasks;
+            bool hadRequiredSubtasks = parent.HasRequiredSubtasks;
+
+            parent.Subtasks.Clear();
+            parent.ReconcileSubtaskStructure(
+                wasDone,
+                hadSubtasks,
+                hadRequiredSubtasks,
+                Now.AddMinutes(5));
+
+            Assert.True(parent.IsDone);
+            Assert.Equal(1, parent.CurrentCount);
+            Assert.Equal(Now, parent.LastCompletedUtc);
+            Assert.Equal(Now, parent.LastActivityUtc);
+        }
+
+        [Fact]
+        public void ReconcileSubtaskStructure_RequiredToAllOptional_PreservesDoneState()
+        {
+            var parent = new TodoTask { LastCompletedUtc = Now };
+            parent.Subtasks.Add(new TodoTask { CurrentCount = 1 });
+            bool wasDone = parent.IsDone;
+            bool hadSubtasks = parent.HasSubtasks;
+            bool hadRequiredSubtasks = parent.HasRequiredSubtasks;
+            parent.Subtasks[0].IsOptional = true;
+
+            parent.ReconcileSubtaskStructure(
+                wasDone,
+                hadSubtasks,
+                hadRequiredSubtasks,
+                Now.AddMinutes(5));
+
+            Assert.True(parent.IsDone);
+            Assert.Equal(1, parent.CurrentCount);
+            Assert.Equal(Now, parent.LastCompletedUtc);
+        }
+
+        [Fact]
+        public void ReconcileSubtaskStructure_PartialCounterToAllOptional_StaysUnchecked()
+        {
+            var parent = new TodoTask
+            {
+                TargetCount = 5,
+                CurrentCount = 2,
+                LastActivityUtc = Now
+            };
+            bool wasDone = parent.IsDone;
+            bool hadSubtasks = parent.HasSubtasks;
+            bool hadRequiredSubtasks = parent.HasRequiredSubtasks;
+            parent.Subtasks.Add(new TodoTask { IsOptional = true });
+
+            parent.ReconcileSubtaskStructure(
+                wasDone,
+                hadSubtasks,
+                hadRequiredSubtasks,
+                Now.AddMinutes(5));
+
+            Assert.False(parent.IsDone);
+            Assert.Equal(1, parent.TargetCount);
+            Assert.Equal(0, parent.CurrentCount);
+            Assert.Null(parent.LastCompletedUtc);
         }
 
         [Fact]

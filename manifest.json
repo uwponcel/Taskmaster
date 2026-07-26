@@ -1,6 +1,6 @@
 {
   "name": "Taskmaster",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "namespace": "Aex.Taskmaster",
   "package": "Taskmaster.dll",
   "manifest_version": 1,

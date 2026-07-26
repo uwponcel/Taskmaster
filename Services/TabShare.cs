@@ -25,7 +25,7 @@ namespace Taskmaster.Services
     /// </summary>
     public static class TabShare
     {
-        public const int PayloadVersion = 2;
+        public const int PayloadVersion = 3;
 
         private class Payload
         {

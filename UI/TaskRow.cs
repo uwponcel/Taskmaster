@@ -277,6 +277,23 @@ namespace Taskmaster.UI
             }
             x = nameRect.Right + itemGap;
 
+            if (_isSubtask && _task.IsOptional)
+            {
+                const string optionalText = "optional";
+                var optionalSize = smallFont.MeasureString(optionalText);
+                var optionalRect = new Rectangle(x, 0, (int)optionalSize.Width + 2, Height);
+                spriteBatch.DrawStringOnCtrl(
+                    this,
+                    optionalText,
+                    smallFont,
+                    optionalRect,
+                    TaskmasterTheme.DimText,
+                    false,
+                    HorizontalAlignment.Left,
+                    VerticalAlignment.Middle);
+                x = optionalRect.Right + itemGap;
+            }
+
             if (HasCounter)
             {
                 var chipText = $"{_task.CurrentCount}/{_task.TargetCount}";

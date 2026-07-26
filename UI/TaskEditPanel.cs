@@ -135,7 +135,7 @@ namespace Taskmaster.UI
             _subtasksLabel = AddLabel("Subtasks", y);
             _subtaskPanel = new Panel
             {
-                Parent = this, Left = FieldX, Width = _sizing.Px(300),
+                Parent = this, Left = FieldX, Width = _sizing.Px(340),
                 HeightSizingMode = SizingMode.AutoSize
             };
             _newSubtaskBox = new TextBox
@@ -302,7 +302,7 @@ namespace Taskmaster.UI
                     Parent = _subtaskPanel,
                     Left = 0,
                     Top = y,
-                    Width = _sizing.Px(118),
+                    Width = _sizing.Px(110),
                     Height = _sizing.Px(26),
                     Text = sub.Name,
                     Font = _sizing.BodyFont,
@@ -311,18 +311,28 @@ namespace Taskmaster.UI
                 var clipboardBox = new TextBox
                 {
                     Parent = _subtaskPanel,
-                    Left = _sizing.Px(122),
+                    Left = _sizing.Px(114),
                     Top = y,
-                    Width = _sizing.Px(126),
+                    Width = _sizing.Px(115),
                     Height = _sizing.Px(26),
                     Text = sub.ClipboardContent ?? "",
                     Font = _sizing.BodyFont,
                     PlaceholderText = "waypoint / chat code"
                 };
+                var optional = new Checkbox
+                {
+                    Parent = _subtaskPanel,
+                    Left = _sizing.Px(233),
+                    Top = y,
+                    Height = _sizing.Px(26),
+                    Text = "Optional",
+                    Checked = sub.IsOptional,
+                    BasicTooltipText = "Optional subtasks do not affect parent completion"
+                };
                 var remove = new IconButton(TaskmasterIcons.Cancel, TaskmasterTheme.IconGlyph)
                 {
                     Parent = _subtaskPanel,
-                    Left = _sizing.Px(252),
+                    Left = _sizing.Px(314),
                     Top = y,
                     Width = _sizing.Px(26),
                     Height = _sizing.Px(26),
@@ -331,6 +341,7 @@ namespace Taskmaster.UI
                 var captured = sub;
                 nameBox.TextChanged += (s, e) => captured.Name = nameBox.Text;
                 clipboardBox.TextChanged += (s, e) => captured.ClipboardContent = clipboardBox.Text;
+                optional.CheckedChanged += (s, e) => captured.IsOptional = e.Checked;
                 remove.Click += (s, e) =>
                 {
                     ContentHeightChanging?.Invoke();
@@ -346,6 +357,9 @@ namespace Taskmaster.UI
         /// button - this panel no longer has its own Save control.</summary>
         public void Apply()
         {
+            bool wasDone = _task.IsDone;
+            bool hadSubtasks = _task.HasSubtasks;
+            bool hadRequiredSubtasks = _task.HasRequiredSubtasks;
             _task.Name = string.IsNullOrWhiteSpace(_nameBox.Text) ? _task.Name : _nameBox.Text.Trim();
             _task.Schedule = SelectedSchedule;
 
@@ -384,9 +398,12 @@ namespace Taskmaster.UI
                 s.LocalResetTime = _task.LocalResetTime;
                 s.ResetDuration = _task.ResetDuration;
             }
-            if (_task.HasSubtasks) { _task.TargetCount = 1; _task.CurrentCount = 0; }
+            _task.ReconcileSubtaskStructure(
+                wasDone,
+                hadSubtasks,
+                hadRequiredSubtasks,
+                DateTime.UtcNow);
             if (_task.CurrentCount > _task.TargetCount) _task.CurrentCount = _task.TargetCount;
-            _task.SyncGroupAnchor(DateTime.UtcNow);
 
             Saved?.Invoke();
         }
@@ -406,7 +423,8 @@ namespace Taskmaster.UI
                 TargetCount = source.TargetCount,
                 CurrentCount = source.CurrentCount,
                 LastCompletedUtc = source.LastCompletedUtc,
-                LastActivityUtc = source.LastActivityUtc
+                LastActivityUtc = source.LastActivityUtc,
+                IsOptional = source.IsOptional
             };
             clone.Subtasks = source.Subtasks?.Select(CloneForEditing).ToList() ?? new List<TodoTask>();
             return clone;

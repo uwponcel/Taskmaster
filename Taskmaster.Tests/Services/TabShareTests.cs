@@ -16,7 +16,8 @@ namespace Taskmaster.Tests.Services
             {
                 Name = "child",
                 ClipboardContent = "[&child]",
-                Order = 2
+                Order = 2,
+                IsOptional = true
             });
             tab.Tasks.Add(t);
             return tab;
@@ -38,6 +39,7 @@ namespace Taskmaster.Tests.Services
             Assert.Single(imported.Subtasks);
             Assert.Equal("[&child]", imported.Subtasks[0].ClipboardContent);
             Assert.Equal(2, imported.Subtasks[0].Order);
+            Assert.True(imported.Subtasks[0].IsOptional);
             Assert.NotEqual(tab.Id, result.Tab.Id);
             Assert.NotEqual(tab.Tasks[0].Id, imported.Id);
             Assert.Equal(0, imported.CurrentCount);
@@ -87,6 +89,18 @@ namespace Taskmaster.Tests.Services
             var result = TabShare.TryImport(json);
             Assert.Equal(TabShareImportOutcome.Success, result.Outcome);
             Assert.Equal("Legacy", result.Tab.Name);
+        }
+
+        [Fact]
+        public void TryImport_V2PayloadStillWorksWithRequiredSubtasks()
+        {
+            var json =
+                "{\"Taskmaster\":2,\"Tab\":\"Legacy\",\"Tasks\":[{\"Name\":\"Parent\",\"Subtasks\":[{\"Name\":\"Required\"}]}]}";
+
+            var result = TabShare.TryImport(json);
+
+            Assert.Equal(TabShareImportOutcome.Success, result.Outcome);
+            Assert.False(result.Tab.Tasks[0].Subtasks[0].IsOptional);
         }
 
         [Fact]

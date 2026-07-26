@@ -17,7 +17,7 @@
 - **Per-task reset schedules** - daily/weekly server reset, map bonus rotation, Pact Supply Network Agent, WvW EU/NA, local time, custom cooldown, or never. See [Reset Schedules](#reset-schedules) below.
 - **A reset engine that never drifts** - no stored "next reset", no end dates; every check derives boundaries from UTC math, so it can't rot after hibernation, DST, or clock changes.
 - **Counters** - "0/5" tasks that need several completions before they're done.
-- **Subtasks** - one level of children with their own checkboxes and clipboard content; the parent completes when all of them do, and shares one countdown with the group.
+- **Subtasks** - one level of children with their own checkboxes and clipboard content; mark occasional items optional so they do not block the parent, while the group shares one countdown.
 - **Click-to-copy** - attach a waypoint code or chat command to a task or subtask and copy it with one click.
 - **Notes** - hover tooltip per task.
 - **Countdowns + due-soon warning** - see time to reset per task; unchecked tasks turn amber under 1 h.
@@ -38,9 +38,9 @@ Click **+** to add a tab, use the arrows or mouse wheel when you have more than 
 
 ## Tasks & Subtasks
 
-Click **+ Add task** in the bottom-right, then use the pencil to edit its name, reset schedule, count target, clipboard payload, notes, and subtasks. Each subtask can also carry its own waypoint or chat command. New tasks scroll into view automatically. Left-click a checkbox to check or uncheck it; right-click a task or subtask for ordering and deletion actions.
+Click **+ Add task** in the bottom-right, then use the pencil to edit its name, reset schedule, count target, clipboard payload, notes, and subtasks. Each subtask can also carry its own waypoint or chat command. Mark a subtask **Optional** when it should remain available without blocking the parent task. New tasks scroll into view automatically. Left-click a checkbox to check or uncheck it; right-click a task or subtask for ordering and deletion actions.
 
-A task with subtasks shows a chevron to expand it. Expanded subtasks have dedicated copy buttons when clipboard content is configured. The parent completes exactly when every subtask does, and they all count down together instead of each subtask running its own clock.
+A task with subtasks shows a chevron to expand it. Expanded subtasks have dedicated copy buttons when clipboard content is configured and a visible marker when optional. The parent completes when every required subtask does, and they all count down together instead of each subtask running its own clock.
 
 Drag-and-drop ordering is enabled by default and can be disabled in the module settings. Context menus also provide move up, move down, move to top, and move to bottom actions.
 
