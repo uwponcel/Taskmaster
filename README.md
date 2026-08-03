@@ -38,7 +38,7 @@ Click **+** to add a tab, use the arrows or mouse wheel when you have more than 
 
 ## Tasks & Subtasks
 
-Click **+ Add task** in the bottom-right, then use the pencil to edit its name, reset schedule, count target, clipboard payload, notes, and subtasks. Each subtask can also carry its own waypoint or chat command. Mark a subtask **Optional** when it should remain available without blocking the parent task. New tasks scroll into view automatically. Left-click a checkbox to check or uncheck it; right-click a task or subtask for ordering and deletion actions.
+Click **+ Add task** in the bottom-right to open the task editor, or use the pencil on an existing task. Task details and subtasks are grouped into clear sections, with schedule-specific fields shown only when needed and validation that explains how to fix invalid values. Each subtask can carry its own waypoint or chat command and can be marked **Optional** when it should remain available without blocking the parent task. **Save changes** and **Cancel** stay with the form, and cancelling a new task discards the unfinished draft. New tasks scroll into view automatically. Left-click a checkbox to check or uncheck it; right-click a task or subtask for ordering and deletion actions.
 
 A task with subtasks shows a chevron to expand it. Expanded subtasks have dedicated copy buttons when clipboard content is configured and a visible marker when optional. The parent completes when every required subtask does, and they all count down together instead of each subtask running its own clock.
 

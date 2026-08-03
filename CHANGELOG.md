@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.4.0
+
+### Improved
+
+- Redesigned the task editor with clearer sections, labels, spacing, and
+  form-owned save and cancel actions
+- Reworked subtask entry into stable name, clipboard, optional, and delete
+  columns with a dedicated add-subtask row
+- Added focused validation for task names, reset values, target counts, and
+  unnamed subtasks instead of silently ignoring invalid values
+- Cancelling a new task now discards the unfinished draft
+
 ## v2.3.0
 
 ### Added

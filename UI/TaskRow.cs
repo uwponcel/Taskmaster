@@ -31,7 +31,6 @@ namespace Taskmaster.UI
         private Rectangle _clipboardBounds;
         private Rectangle _noteBounds;
         private Rectangle _pencilBounds;
-        private Rectangle _saveBounds;
 
         public TodoTask Task => _task;
         public TodoTask ParentTask { get; set; }
@@ -69,8 +68,7 @@ namespace Taskmaster.UI
         public TodoTask CountdownAnchor { get; set; }
 
         public event Action ToggleRequested;        // left-click checkbox / counter chip - toggles check/uncheck
-        public event Action EditRequested;          // pencil/close click - opens or closes the inline editor
-        public event Action SaveRequested;          // checkmark click (editing only) - applies the open editor's fields
+        public event Action EditRequested;          // pencil click opens the inline editor
         public event Action ContextMenuRequested;   // right-click anywhere on the row
         public event Action ExpandToggled;          // chevron click (parents only)
         public event Action CopyRequested;          // clipboard icon click
@@ -93,7 +91,6 @@ namespace Taskmaster.UI
         private int ChevronHitSize => _sizing.Px(26);
         private int ChevronIconSize => _sizing.Px(19);
         private int EditIconSize => _sizing.Px(24);
-        private int EditActionIconSize => _sizing.Px(28);
         private int Pad => _sizing.Px(6);
         private int LeftOffset => Pad + (_isSubtask ? SubtaskIndent : 0);
 
@@ -191,7 +188,6 @@ namespace Taskmaster.UI
 
             if (!_isSubtask && _task.HasSubtasks && ChevronBounds.Contains(p)) { ExpandToggled?.Invoke(); return; }
             if (CheckboxBounds.Contains(p) || InChipZone(p)) { ToggleRequested?.Invoke(); return; }
-            if (!Locked && CanEdit && _saveBounds != Rectangle.Empty && _saveBounds.Contains(p)) { SaveRequested?.Invoke(); return; }
             if (!Locked && CanEdit && _pencilBounds != Rectangle.Empty && _pencilBounds.Contains(p)) { EditRequested?.Invoke(); return; }
             if (HasClipboard && _clipboardBounds.Contains(p)) { CopyRequested?.Invoke(); return; }
             bool selectSingleOnRelease = false;
@@ -382,60 +378,30 @@ namespace Taskmaster.UI
                 rightX = cdRect.X - itemGap;
             }
 
-            // Close stays visible while this task's editor is open. Subtasks don't get
-            // edit actions because they have no inline editor of their own.
-            if (!_isSubtask && CanEdit && (_hover || IsEditing) && !Locked)
+            // The editor owns its Save and Cancel actions. The row only exposes the
+            // pencil that opens it, which avoids splitting one form across two surfaces.
+            if (!_isSubtask && CanEdit && _hover && !IsEditing && !Locked)
             {
-                // Checkmark (save) sits just left of the close button, editing only -
-                // this is the only way to commit the open editor's fields now that the
-                // editor panel itself carries no Save/Cancel/Delete buttons of its own.
-                if (IsEditing)
-                {
-                    int hitSize = RowHeight;
-                    int actionGap = _sizing.Px(2);
-                    _pencilBounds = new Rectangle(rightX - hitSize, 0, hitSize, hitSize);
-
-                    var closeGlyphBounds = new Rectangle(
-                        _pencilBounds.X + (hitSize - EditActionIconSize) / 2,
-                        _pencilBounds.Y + (hitSize - EditActionIconSize) / 2,
-                        EditActionIconSize,
-                        EditActionIconSize);
-                    spriteBatch.DrawOnCtrl(this, TaskmasterIcons.Cancel, closeGlyphBounds, TaskmasterTheme.CreamWhite);
-
-                    _saveBounds = new Rectangle(
-                        _pencilBounds.X - actionGap - hitSize,
-                        0,
-                        hitSize,
-                        hitSize);
-
-                    var saveGlyphBounds = new Rectangle(
-                        _saveBounds.X + (hitSize - EditActionIconSize) / 2,
-                        _saveBounds.Y + (hitSize - EditActionIconSize) / 2,
-                        EditActionIconSize,
-                        EditActionIconSize);
-                    spriteBatch.DrawOnCtrl(this, TaskmasterIcons.Check, saveGlyphBounds, TaskmasterTheme.Success);
-                }
-                else
-                {
-                    int hitSize = RowHeight;
-                    _pencilBounds = new Rectangle(
-                        rightX - hitSize,
-                        (Height - hitSize) / 2,
-                        hitSize,
-                        hitSize);
-                    var pencilGlyphBounds = new Rectangle(
-                        _pencilBounds.X + (hitSize - EditIconSize) / 2,
-                        _pencilBounds.Y + (hitSize - EditIconSize) / 2,
-                        EditIconSize,
-                        EditIconSize);
-                    spriteBatch.DrawOnCtrl(this, TaskmasterIcons.Pencil, pencilGlyphBounds, TaskmasterTheme.CreamWhite);
-                    _saveBounds = Rectangle.Empty;
-                }
+                int hitSize = RowHeight;
+                _pencilBounds = new Rectangle(
+                    rightX - hitSize,
+                    (Height - hitSize) / 2,
+                    hitSize,
+                    hitSize);
+                var pencilGlyphBounds = new Rectangle(
+                    _pencilBounds.X + (hitSize - EditIconSize) / 2,
+                    _pencilBounds.Y + (hitSize - EditIconSize) / 2,
+                    EditIconSize,
+                    EditIconSize);
+                spriteBatch.DrawOnCtrl(
+                    this,
+                    TaskmasterIcons.Pencil,
+                    pencilGlyphBounds,
+                    TaskmasterTheme.CreamWhite);
             }
             else
             {
                 _pencilBounds = Rectangle.Empty;
-                _saveBounds = Rectangle.Empty;
             }
         }
 

@@ -305,24 +305,7 @@ namespace Taskmaster.UI
                 if (!_expanded.Remove(task.Id)) _expanded.Add(task.Id);
                 Rebuild();
             };
-            row.SaveRequested += () =>
-            {
-                PreserveScrollDistance();
-                _activeEditPanel?.Apply();
-            };
-            // Clicking the edit glyph on the task that's already open closes it again.
-            row.EditRequested += () =>
-            {
-                if (_editingTaskId == task.Id)
-                {
-                    PreserveScrollDistance();
-                    _editingTaskId = null;
-                    _newTaskId = null;
-                    _editingDraft = null;
-                    Rebuild();
-                }
-                else BeginEdit(task);
-            };
+            row.EditRequested += () => BeginEdit(task);
             row.SelectionRequested += (extendRange, toggle) =>
             {
                 _selection.Select(task.Id, _selectableTaskIds, extendRange, toggle);
@@ -360,6 +343,24 @@ namespace Taskmaster.UI
                 _newTaskId = null;
                 _editingDraft = null;
                 AfterMutation();
+            };
+            edit.Cancelled += () =>
+            {
+                PreserveScrollDistance();
+                if (isNew)
+                {
+                    _tab.Tasks.Remove(task);
+                    TaskOrdering.Normalize(_tab.Tasks);
+                    _editingTaskId = null;
+                    _newTaskId = null;
+                    _editingDraft = null;
+                    AfterMutation();
+                    return;
+                }
+
+                _editingTaskId = null;
+                _editingDraft = null;
+                Rebuild();
             };
         }
 

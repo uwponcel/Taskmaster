@@ -36,6 +36,8 @@ namespace Taskmaster.UI
         public static readonly Color ChipFill = new Color(38, 38, 44);
         public static readonly Color ChipBorder = new Color(74, 74, 82);
         public static readonly Color ActionBarFill = new Color(25, 24, 29, 235);
+        public static readonly Color EditorFill = new Color(29, 28, 34, 245);
+        public static readonly Color EditorBorder = new Color(83, 70, 57);
 
         // Icon buttons (same semantics as Maestro)
         public static readonly Color IconGlyph = new Color(57, 50, 38);

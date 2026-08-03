@@ -63,6 +63,7 @@
         <Compile Include="UI\TabStrip.cs"/>
         <Compile Include="UI\TaskRow.cs"/>
         <Compile Include="UI\TaskEditPanel.cs"/>
+        <Compile Include="UI\TaskEditValidation.cs"/>
         <Compile Include="UI\TaskListPanel.cs"/>
         <Compile Include="UI\TaskmasterWindow.cs"/>
         <Compile Include="UI\Controls\IconButton.cs"/>

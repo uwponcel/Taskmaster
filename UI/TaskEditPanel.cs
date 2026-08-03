@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Blish_HUD;
 using Blish_HUD.Controls;
 using Microsoft.Xna.Framework;
 using Taskmaster.Models;
@@ -10,7 +9,7 @@ using Taskmaster.UI.Controls;
 
 namespace Taskmaster.UI
 {
-    /// <summary>Inline task editor. Edits apply to the task on Save (checkmark); Cancel discards field edits.</summary>
+    /// <summary>Compact inline editor for creating and updating a task.</summary>
     public class TaskEditPanel : Panel
     {
         public sealed class Draft
@@ -24,6 +23,15 @@ namespace Taskmaster.UI
             public string Notes;
             public string PendingSubtask;
             public List<TodoTask> Subtasks;
+        }
+
+        private sealed class SubtaskEditorRow
+        {
+            public TodoTask Subtask;
+            public TextBox NameBox;
+            public TextBox ClipboardBox;
+            public Checkbox OptionalCheckbox;
+            public IconButton DeleteButton;
         }
 
         private static readonly Dictionary<ResetScheduleType, string> ScheduleNames =
@@ -41,130 +49,188 @@ namespace Taskmaster.UI
             };
 
         private readonly TodoTask _task;
+        private readonly bool _isNew;
         private readonly TaskmasterSizing _sizing;
-        private readonly TextBox _nameBox;
-        private readonly Dropdown _scheduleDropdown;
-        private readonly TextBox _localTimeBox;    // "HH:mm" - shown only for the Local time schedule
-        private readonly TextBox _durationBox;     // "hh:mm" or "d.hh:mm:ss" - shown only for Duration
-        private readonly TextBox _countBox;
-        private readonly TextBox _clipboardBox;
-        private readonly TextBox _notesBox;
-        private readonly Label _subtasksLabel;
-        private readonly Panel _subtaskPanel;
-        private readonly TextBox _newSubtaskBox;
         private readonly List<TodoTask> _workingSubtasks;
+        private readonly List<SubtaskEditorRow> _subtaskRows = new List<SubtaskEditorRow>();
 
-        // Rows between the Resets dropdown and the Subtasks label. Local time/Cooldown
-        // are each relevant to exactly one schedule, so hiding the irrelevant one must
-        // close the row entirely (not just blank its text) or a dead gap is left behind.
-        private readonly List<(Label Label, Control Field, Func<bool> ShouldShow)> _dynamicRows =
-            new List<(Label, Control, Func<bool>)>();
-        private int _dynamicRowsStartY;
+        private readonly Panel _topBorder;
+        private readonly Label _detailsHeading;
+        private readonly Label _nameLabel;
+        private readonly TextBox _nameBox;
+        private readonly Label _scheduleLabel;
+        private readonly Dropdown _scheduleDropdown;
+        private readonly Label _localTimeLabel;
+        private readonly TextBox _localTimeBox;
+        private readonly Label _durationLabel;
+        private readonly TextBox _durationBox;
+        private readonly Label _countLabel;
+        private readonly TextBox _countBox;
+        private readonly Label _clipboardLabel;
+        private readonly TextBox _clipboardBox;
+        private readonly Label _notesLabel;
+        private readonly TextBox _notesBox;
+        private readonly Panel _subtasksDivider;
+        private readonly Label _subtasksHeading;
+        private readonly Label _subtaskNameHeader;
+        private readonly Label _subtaskClipboardHeader;
+        private readonly Label _subtaskOptionalHeader;
+        private readonly Panel _subtaskPanel;
+        private readonly Label _emptySubtasksLabel;
+        private readonly TextBox _newSubtaskBox;
+        private readonly StandardButton _addSubtaskButton;
+        private readonly Label _validationLabel;
+        private readonly Panel _footerDivider;
+        private readonly StandardButton _cancelButton;
+        private readonly StandardButton _saveButton;
+
+        private bool _isConstructed;
 
         public event Action Saved;
+        public event Action Cancelled;
         public event Action ContentHeightChanging;
         public Guid TaskId => _task.Id;
 
         public TaskEditPanel(TodoTask task, bool isNew, TaskmasterSizing sizing, Draft draft = null)
         {
             _task = task;
+            _isNew = isNew;
             _sizing = sizing ?? new TaskmasterSizing(1f, 1f);
             _workingSubtasks = (draft?.Subtasks ?? task.Subtasks)
                 .OrderBy(subtask => subtask.Order)
                 .Select(CloneForEditing)
                 .ToList();
             TaskOrdering.Normalize(_workingSubtasks);
-            // Height is computed and set manually in LayoutTrailing() instead of
-            // AutoSize - an AutoSize panel's height doesn't resolve synchronously
-            // within the same call that just changed its children (bit us twice
-            // already for the subtask textbox and the settings-panel rows), and it
-            // gave us no way to reserve bottom padding after the last control anyway.
-            BackgroundColor = new Color(26, 26, 31, 220);
 
-            // Same top padding as the bottom padding reserved after the action buttons.
-            int y = BottomPadding;
-            // A freshly created task starts with its name empty and the placeholder
-            // showing its fallback ("New task"), so the first keystroke replaces it
-            // instead of requiring the user to clear it first.
-            _nameBox = AddField("Name", ref y, draft?.Name ?? (isNew ? "" : task.Name));
+            BackgroundColor = TaskmasterTheme.EditorFill;
+
+            _topBorder = new Panel
+            {
+                Parent = this,
+                Height = 1,
+                BackgroundColor = TaskmasterTheme.EditorBorder
+            };
+            _detailsHeading = CreateLabel(
+                isNew ? "New task" : "Edit task",
+                _sizing.HeadingFont,
+                TaskmasterTheme.CreamWhite);
+            _nameLabel = CreateFieldLabel("Task name");
+            _nameBox = CreateTextBox(draft?.Name ?? (isNew ? "" : task.Name));
             if (isNew) _nameBox.PlaceholderText = task.Name;
 
-            AddLabel("Resets", y);
+            _scheduleLabel = CreateFieldLabel("Reset schedule");
             _scheduleDropdown = new Dropdown
             {
                 Parent = this,
-                Left = FieldX,
-                Top = y,
-                Width = _sizing.Px(220),
-                Height = _sizing.Px(27)
+                Height = FieldHeight
             };
             var selectedSchedule = draft?.Schedule ?? task.Schedule;
             foreach (var schedule in ScheduleNames)
             {
-                // PSNA is now created through the managed preset. Keep the legacy
-                // option only when an existing task already uses it.
                 if (schedule.Key != ResetScheduleType.Psna ||
                     selectedSchedule == ResetScheduleType.Psna)
                     _scheduleDropdown.Items.Add(schedule.Value);
             }
             _scheduleDropdown.SelectedItem = ScheduleNames[selectedSchedule];
-            y += RowH;
-            _dynamicRowsStartY = y;
 
             var nowLocal = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TimeZoneInfo.Local);
-            _localTimeBox = AddDynamicField("Local time",
+            _localTimeLabel = CreateFieldLabel("Local time");
+            _localTimeBox = CreateTextBox(
                 draft?.LocalTime ?? (task.LocalResetTime.HasValue
                     ? $"{task.LocalResetTime.Value.Hours:00}:{task.LocalResetTime.Value.Minutes:00}"
-                    : $"{nowLocal.Hour:00}:{nowLocal.Minute:00}"),
-                () => SelectedSchedule == ResetScheduleType.LocalTime);
-            _durationBox = AddDynamicField("Cooldown",
-                draft?.Duration ??
-                (task.ResetDuration.HasValue ? task.ResetDuration.Value.ToString() : "1:00:00"),
-                () => SelectedSchedule == ResetScheduleType.Duration);
-            // A task with subtasks derives IsDone from its children and Apply() forces
-            // TargetCount back to 1 regardless of what's typed here, so showing an
-            // editable Count field alongside subtasks let you "set" a number that was
-            // always going to be silently discarded on save.
-            _countBox = AddDynamicField(
-                "Count",
-                draft?.Count ?? task.TargetCount.ToString(),
-                () => _workingSubtasks.Count == 0);
-            _clipboardBox = AddDynamicField("Clipboard", draft?.Clipboard ?? task.ClipboardContent ?? "");
-            _notesBox = AddDynamicField("Notes", draft?.Notes ?? task.Notes ?? "");
+                    : $"{nowLocal.Hour:00}:{nowLocal.Minute:00}"));
+            _localTimeBox.PlaceholderText = "19:30";
 
-            _subtasksLabel = AddLabel("Subtasks", y);
-            _subtaskPanel = new Panel
-            {
-                Parent = this, Left = FieldX, Width = _sizing.Px(340),
-                HeightSizingMode = SizingMode.AutoSize
-            };
-            _newSubtaskBox = new TextBox
+            _durationLabel = CreateFieldLabel("Cooldown");
+            _durationBox = CreateTextBox(
+                draft?.Duration ??
+                (task.ResetDuration.HasValue ? task.ResetDuration.Value.ToString() : "1:00:00"));
+            _durationBox.PlaceholderText = "1:00:00";
+
+            _countLabel = CreateFieldLabel("Target count");
+            _countBox = CreateTextBox(draft?.Count ?? task.TargetCount.ToString());
+            _countBox.PlaceholderText = "1";
+
+            _clipboardLabel = CreateFieldLabel("Clipboard");
+            _clipboardBox = CreateTextBox(draft?.Clipboard ?? task.ClipboardContent ?? "");
+            _clipboardBox.PlaceholderText = "Waypoint, chat code, or text to copy";
+
+            _notesLabel = CreateFieldLabel("Notes");
+            _notesBox = CreateTextBox(draft?.Notes ?? task.Notes ?? "");
+            _notesBox.PlaceholderText = "Shown as a tooltip on the task";
+
+            _subtasksDivider = new Panel
             {
                 Parent = this,
-                Left = FieldX,
-                Width = _sizing.Px(220),
-                Height = _sizing.Px(24),
-                Font = _sizing.BodyFont,
-                PlaceholderText = "add subtask, press Enter",
-                Text = draft?.PendingSubtask ?? ""
+                Height = 1,
+                BackgroundColor = TaskmasterTheme.SubtleBorder
             };
-            _newSubtaskBox.EnterPressed += (s, e) =>
+            _subtasksHeading = CreateLabel("Subtasks", _sizing.HeadingFont, TaskmasterTheme.CreamWhite);
+            _subtaskNameHeader = CreateColumnHeader("Name");
+            _subtaskClipboardHeader = CreateColumnHeader("Clipboard");
+            _subtaskOptionalHeader = CreateColumnHeader("Optional");
+            _subtaskOptionalHeader.HorizontalAlignment = HorizontalAlignment.Center;
+
+            _subtaskPanel = new Panel { Parent = this };
+            _emptySubtasksLabel = CreateLabel(
+                "No subtasks yet",
+                _sizing.BodyFont,
+                TaskmasterTheme.DimText);
+
+            _newSubtaskBox = CreateTextBox(draft?.PendingSubtask ?? "");
+            _newSubtaskBox.PlaceholderText = "Subtask name";
+            _addSubtaskButton = new StandardButton
             {
-                if (string.IsNullOrWhiteSpace(_newSubtaskBox.Text)) return;
-                ContentHeightChanging?.Invoke();
-                _workingSubtasks.Add(new TodoTask
-                {
-                    Name = _newSubtaskBox.Text.Trim(),
-                    Order = _workingSubtasks.Count,
-                    Schedule = _task.Schedule
-                });
-                _newSubtaskBox.Text = "";
-                RebuildSubtaskList();
+                Parent = this,
+                Text = "Add subtask"
             };
 
-            _scheduleDropdown.ValueChanged += (s, e) => UpdateConditionalVisibility();
+            _validationLabel = CreateLabel("", _sizing.SmallFont, TaskmasterTheme.Danger);
+            _validationLabel.Visible = false;
+
+            _footerDivider = new Panel
+            {
+                Parent = this,
+                Height = 1,
+                BackgroundColor = TaskmasterTheme.SubtleBorder
+            };
+            _cancelButton = new StandardButton
+            {
+                Parent = this,
+                Text = "Cancel"
+            };
+            _saveButton = new StandardButton
+            {
+                Parent = this,
+                Text = isNew ? "Add task" : "Save changes"
+            };
+
+            _scheduleDropdown.ValueChanged += (s, e) =>
+            {
+                ClearValidation();
+                ContentHeightChanging?.Invoke();
+                Relayout();
+            };
+            _newSubtaskBox.EnterPressed += (s, e) => AddPendingSubtask();
+            _addSubtaskButton.Click += (s, e) => AddPendingSubtask();
+            _cancelButton.Click += (s, e) => Cancelled?.Invoke();
+            _saveButton.Click += (s, e) => Apply();
+
+            foreach (var box in new[]
+            {
+                _nameBox,
+                _localTimeBox,
+                _durationBox,
+                _countBox,
+                _clipboardBox,
+                _notesBox,
+                _newSubtaskBox
+            })
+                box.TextChanged += (s, e) => ClearValidation();
 
             RebuildSubtaskList();
+            _isConstructed = true;
+            Relayout();
 
             if (isNew) _nameBox.Focused = true;
         }
@@ -183,220 +249,430 @@ namespace Taskmaster.UI
                 Subtasks = _workingSubtasks.Select(CloneForEditing).ToList()
             };
 
-        private int LabelWidth => _sizing.Px(88);
-        private int RowH => _sizing.Px(30);
-        private int FieldX => LabelWidth + _sizing.Px(12);
-        private int SubtaskRowHeight => _sizing.Px(28);
-        private int BottomPadding => _sizing.Px(16);
+        private int PanelPadding => _sizing.Px(12);
+        private int ScrollbarGutter => _sizing.Px(20);
+        private int FieldHeight => _sizing.Px(26);
+        private int FieldLabelHeight => _sizing.Px(18);
+        private int RowGap => _sizing.Px(10);
+        private int SectionGap => _sizing.Px(14);
+        private int SubtaskRowHeight => _sizing.Px(30);
+        private int FooterHeight => _sizing.Px(30);
 
-        private void LayoutTrailing()
+        protected override void OnResized(ResizedEventArgs e)
         {
-            // Computed directly from the subtask count rather than read from
-            // _subtaskPanel.Bottom - an AutoSize panel's Height doesn't update
-            // synchronously within the same call that just added its children, so
-            // reading it here returned the PREVIOUS height and the textbox below
-            // ended up overlapping the last subtask row.
-            int subtaskAreaHeight = _workingSubtasks.Count * SubtaskRowHeight;
-            int y = _subtaskPanel.Top + subtaskAreaHeight + _sizing.Px(4);
-            _newSubtaskBox.Top = y;
-
-            int newHeight = _newSubtaskBox.Bottom + BottomPadding;
-            if (Height != newHeight) Height = newHeight;
+            base.OnResized(e);
+            if (_isConstructed) Relayout();
         }
 
-        private Label AddLabel(string text, int y)
+        private Label CreateLabel(string text, MonoGame.Extended.BitmapFonts.BitmapFont font, Color color)
         {
             return new Label
             {
                 Parent = this,
-                Left = _sizing.Px(8),
-                Top = y + _sizing.Px(4),
-                Width = LabelWidth,
-                Height = _sizing.Px(20),
                 Text = text,
-                TextColor = TaskmasterTheme.MutedCream,
-                Font = _sizing.BodyFont
+                TextColor = color,
+                Font = font
             };
         }
 
-        private TextBox AddField(string label, ref int y, string value)
-        {
-            AddLabel(label, y);
-            var box = new TextBox
-            {
-                Parent = this,
-                Left = FieldX,
-                Top = y,
-                Width = _sizing.Px(300),
-                Height = _sizing.Px(24),
-                Text = value,
-                Font = _sizing.BodyFont
-            };
-            y += RowH;
-            return box;
-        }
+        private Label CreateFieldLabel(string text) =>
+            CreateLabel(text, _sizing.SmallFont, TaskmasterTheme.MutedCream);
 
-        /// <summary>Adds a label+box pair to the dynamic zone below the Resets dropdown.
-        /// Top/visibility are assigned later by UpdateConditionalVisibility, not here -
-        /// rows whose shouldShow returns false are hidden and skip their row entirely so
-        /// following rows close the gap instead of leaving it blank.</summary>
-        private TextBox AddDynamicField(string label, string value, Func<bool> shouldShow = null)
+        private Label CreateColumnHeader(string text) =>
+            CreateLabel(text, _sizing.SmallFont, TaskmasterTheme.DimText);
+
+        private TextBox CreateTextBox(string text)
         {
-            var lbl = new Label
+            return new TextBox
             {
                 Parent = this,
-                Left = _sizing.Px(8),
-                Width = LabelWidth,
-                Height = _sizing.Px(20),
-                Text = label,
-                TextColor = TaskmasterTheme.MutedCream,
+                Height = FieldHeight,
+                Text = text,
                 Font = _sizing.BodyFont
             };
-            var box = new TextBox
-            {
-                Parent = this,
-                Left = FieldX,
-                Width = _sizing.Px(300),
-                Height = _sizing.Px(24),
-                Text = value,
-                Font = _sizing.BodyFont
-            };
-            _dynamicRows.Add((lbl, box, shouldShow));
-            return box;
         }
 
         private ResetScheduleType SelectedSchedule =>
             ScheduleNames.First(kv => kv.Value == _scheduleDropdown.SelectedItem).Key;
 
-        private void UpdateConditionalVisibility()
+        private void Relayout()
         {
-            int y = _dynamicRowsStartY;
-            foreach (var row in _dynamicRows)
+            if (!_isConstructed) return;
+
+            int innerLeft = PanelPadding;
+            int innerWidth = Math.Max(
+                _sizing.Px(320),
+                Width - PanelPadding * 2 - ScrollbarGutter);
+            int y = PanelPadding;
+
+            SetBounds(_topBorder, 0, 0, Width, 1);
+            SetBounds(_detailsHeading, innerLeft, y, innerWidth, _sizing.Px(22));
+            y += _sizing.Px(28);
+
+            LayoutField(_nameLabel, _nameBox, innerLeft, y, innerWidth);
+            y += FieldLabelHeight + FieldHeight + RowGap;
+
+            bool showLocalTime = SelectedSchedule == ResetScheduleType.LocalTime;
+            bool showDuration = SelectedSchedule == ResetScheduleType.Duration;
+            bool showScheduleDetail = showLocalTime || showDuration;
+            int fieldGap = _sizing.Px(12);
+            int scheduleWidth = Math.Min(
+                _sizing.Px(360),
+                Math.Max(_sizing.Px(240), (int)(innerWidth * 0.58f)));
+            int detailWidth = Math.Max(
+                _sizing.Px(110),
+                innerWidth - scheduleWidth - fieldGap);
+
+            LayoutField(_scheduleLabel, _scheduleDropdown, innerLeft, y, scheduleWidth);
+            _localTimeLabel.Visible = showLocalTime;
+            _localTimeBox.Visible = showLocalTime;
+            _durationLabel.Visible = showDuration;
+            _durationBox.Visible = showDuration;
+            if (showLocalTime)
+                LayoutField(
+                    _localTimeLabel,
+                    _localTimeBox,
+                    innerLeft + scheduleWidth + fieldGap,
+                    y,
+                    detailWidth);
+            if (showDuration)
+                LayoutField(
+                    _durationLabel,
+                    _durationBox,
+                    innerLeft + scheduleWidth + fieldGap,
+                    y,
+                    detailWidth);
+            y += FieldLabelHeight + FieldHeight + RowGap;
+
+            bool showCount = _workingSubtasks.Count == 0;
+            _countLabel.Visible = showCount;
+            _countBox.Visible = showCount;
+            int countWidth = showCount ? _sizing.Px(92) : 0;
+            int clipboardLeft = showCount ? innerLeft + countWidth + fieldGap : innerLeft;
+            int clipboardWidth = showCount
+                ? innerWidth - countWidth - fieldGap
+                : innerWidth;
+            if (showCount)
+                LayoutField(_countLabel, _countBox, innerLeft, y, countWidth);
+            LayoutField(_clipboardLabel, _clipboardBox, clipboardLeft, y, clipboardWidth);
+            y += FieldLabelHeight + FieldHeight + RowGap;
+
+            LayoutField(_notesLabel, _notesBox, innerLeft, y, innerWidth);
+            y += FieldLabelHeight + FieldHeight + SectionGap;
+
+            SetBounds(_subtasksDivider, innerLeft, y, innerWidth, 1);
+            y += SectionGap;
+            SetBounds(_subtasksHeading, innerLeft, y, innerWidth, _sizing.Px(22));
+            y += _sizing.Px(28);
+
+            int columnGap = _sizing.Px(6);
+            int optionalWidth = _sizing.Px(72);
+            int deleteWidth = _sizing.Px(28);
+            int flexibleWidth = Math.Max(
+                _sizing.Px(220),
+                innerWidth - optionalWidth - deleteWidth - columnGap * 3);
+            int nameWidth = Math.Max(_sizing.Px(110), (int)(flexibleWidth * 0.52f));
+            int subtaskClipboardWidth = flexibleWidth - nameWidth;
+            int clipboardX = innerLeft + nameWidth + columnGap;
+            int optionalX = clipboardX + subtaskClipboardWidth + columnGap;
+            bool showColumnHeaders = _subtaskRows.Count > 0;
+            _subtaskNameHeader.Visible = showColumnHeaders;
+            _subtaskClipboardHeader.Visible = showColumnHeaders;
+            _subtaskOptionalHeader.Visible = showColumnHeaders;
+            if (showColumnHeaders)
             {
-                bool show = row.ShouldShow?.Invoke() ?? true;
-                row.Label.Visible = show;
-                row.Field.Visible = show;
-                if (show)
-                {
-                    row.Label.Top = y + _sizing.Px(4);
-                    row.Field.Top = y;
-                    y += RowH;
-                }
+                SetBounds(_subtaskNameHeader, innerLeft, y, nameWidth, FieldLabelHeight);
+                SetBounds(
+                    _subtaskClipboardHeader,
+                    clipboardX,
+                    y,
+                    subtaskClipboardWidth,
+                    FieldLabelHeight);
+                SetBounds(
+                    _subtaskOptionalHeader,
+                    optionalX,
+                    y,
+                    optionalWidth,
+                    FieldLabelHeight);
+                y += FieldLabelHeight;
             }
 
-            _subtasksLabel.Top = y + 4;
-            _subtaskPanel.Top = y;
+            _subtaskPanel.Location = new Point(innerLeft, y);
+            _subtaskPanel.Size = new Point(
+                innerWidth,
+                _subtaskRows.Count * SubtaskRowHeight);
+            for (int index = 0; index < _subtaskRows.Count; index++)
+            {
+                var row = _subtaskRows[index];
+                int rowY = index * SubtaskRowHeight;
+                SetBounds(row.NameBox, 0, rowY, nameWidth, FieldHeight);
+                SetBounds(
+                    row.ClipboardBox,
+                    nameWidth + columnGap,
+                    rowY,
+                    subtaskClipboardWidth,
+                    FieldHeight);
+                SetBounds(
+                    row.OptionalCheckbox,
+                    nameWidth + columnGap + subtaskClipboardWidth + columnGap +
+                    (optionalWidth - _sizing.Px(24)) / 2,
+                    rowY,
+                    _sizing.Px(24),
+                    FieldHeight);
+                SetBounds(
+                    row.DeleteButton,
+                    nameWidth + columnGap + subtaskClipboardWidth + columnGap +
+                    optionalWidth + columnGap,
+                    rowY,
+                    deleteWidth,
+                    FieldHeight);
+            }
+            y += _subtaskPanel.Height;
 
-            LayoutTrailing();
-            Invalidate();
+            _emptySubtasksLabel.Visible = _subtaskRows.Count == 0;
+            if (_emptySubtasksLabel.Visible)
+            {
+                SetBounds(
+                    _emptySubtasksLabel,
+                    innerLeft,
+                    y,
+                    innerWidth,
+                    _sizing.Px(22));
+                y += _sizing.Px(26);
+            }
+
+            int addButtonWidth = _sizing.Px(104);
+            SetBounds(
+                _newSubtaskBox,
+                innerLeft,
+                y,
+                innerWidth - addButtonWidth - columnGap,
+                FieldHeight);
+            SetBounds(
+                _addSubtaskButton,
+                innerLeft + innerWidth - addButtonWidth,
+                y,
+                addButtonWidth,
+                FieldHeight);
+            y += FieldHeight + RowGap;
+
+            if (_validationLabel.Visible)
+            {
+                SetBounds(
+                    _validationLabel,
+                    innerLeft,
+                    y,
+                    innerWidth,
+                    _sizing.Px(22));
+                y += _sizing.Px(26);
+            }
+
+            SetBounds(_footerDivider, innerLeft, y, innerWidth, 1);
+            y += SectionGap;
+
+            int cancelWidth = _sizing.Px(84);
+            int saveWidth = _sizing.Px(_isNew ? 92 : 112);
+            SetBounds(
+                _cancelButton,
+                innerLeft + innerWidth - saveWidth - columnGap - cancelWidth,
+                y,
+                cancelWidth,
+                FooterHeight);
+            SetBounds(
+                _saveButton,
+                innerLeft + innerWidth - saveWidth,
+                y,
+                saveWidth,
+                FooterHeight);
+            y += FooterHeight + PanelPadding;
+
+            if (Height != y) Height = y;
+        }
+
+        private void LayoutField(Label label, Control field, int left, int top, int width)
+        {
+            SetBounds(label, left, top, width, FieldLabelHeight);
+            SetBounds(field, left, top + FieldLabelHeight, width, FieldHeight);
+        }
+
+        private static void SetBounds(Control control, int left, int top, int width, int height)
+        {
+            control.Location = new Point(left, top);
+            control.Size = new Point(Math.Max(1, width), Math.Max(1, height));
+        }
+
+        private void AddPendingSubtask()
+        {
+            if (string.IsNullOrWhiteSpace(_newSubtaskBox.Text))
+            {
+                ShowValidation("Enter a subtask name before adding it.", _newSubtaskBox);
+                return;
+            }
+
+            ContentHeightChanging?.Invoke();
+            ClearValidation();
+            _workingSubtasks.Add(new TodoTask
+            {
+                Name = _newSubtaskBox.Text.Trim(),
+                Order = _workingSubtasks.Count,
+                Schedule = _task.Schedule
+            });
+            _newSubtaskBox.Text = "";
+            RebuildSubtaskList();
+            _newSubtaskBox.Focused = true;
         }
 
         private void RebuildSubtaskList()
         {
-            foreach (var c in _subtaskPanel.Children.ToList()) c.Dispose();
-            int y = 0;
-            foreach (var sub in _workingSubtasks.ToList())
+            foreach (var child in _subtaskPanel.Children.ToList()) child.Dispose();
+            _subtaskRows.Clear();
+
+            foreach (var subtask in _workingSubtasks.ToList())
             {
                 var nameBox = new TextBox
                 {
                     Parent = _subtaskPanel,
-                    Left = 0,
-                    Top = y,
-                    Width = _sizing.Px(110),
-                    Height = _sizing.Px(26),
-                    Text = sub.Name,
+                    Height = FieldHeight,
+                    Text = subtask.Name,
                     Font = _sizing.BodyFont,
                     PlaceholderText = "Subtask name"
                 };
                 var clipboardBox = new TextBox
                 {
                     Parent = _subtaskPanel,
-                    Left = _sizing.Px(114),
-                    Top = y,
-                    Width = _sizing.Px(115),
-                    Height = _sizing.Px(26),
-                    Text = sub.ClipboardContent ?? "",
+                    Height = FieldHeight,
+                    Text = subtask.ClipboardContent ?? "",
                     Font = _sizing.BodyFont,
-                    PlaceholderText = "waypoint / chat code"
+                    PlaceholderText = "Waypoint or text"
                 };
-                var optional = new Checkbox
+                var optionalCheckbox = new Checkbox
                 {
                     Parent = _subtaskPanel,
-                    Left = _sizing.Px(233),
-                    Top = y,
-                    Height = _sizing.Px(26),
-                    Text = "Optional",
-                    Checked = sub.IsOptional,
+                    Height = FieldHeight,
+                    Checked = subtask.IsOptional,
                     BasicTooltipText = "Optional subtasks do not affect parent completion"
                 };
-                var remove = new IconButton(TaskmasterIcons.Cancel, TaskmasterTheme.IconGlyph)
+                var deleteButton = new IconButton(
+                    TaskmasterIcons.Cancel,
+                    TaskmasterTheme.IconGlyph)
                 {
                     Parent = _subtaskPanel,
-                    Left = _sizing.Px(314),
-                    Top = y,
-                    Width = _sizing.Px(26),
-                    Height = _sizing.Px(26),
-                    GlyphSize = _sizing.Px(18)
+                    Height = FieldHeight,
+                    GlyphSize = _sizing.Px(17),
+                    BasicTooltipText = "Delete subtask"
                 };
-                var captured = sub;
-                nameBox.TextChanged += (s, e) => captured.Name = nameBox.Text;
-                clipboardBox.TextChanged += (s, e) => captured.ClipboardContent = clipboardBox.Text;
-                optional.CheckedChanged += (s, e) => captured.IsOptional = e.Checked;
-                remove.Click += (s, e) =>
+
+                var captured = subtask;
+                nameBox.TextChanged += (s, e) =>
+                {
+                    captured.Name = nameBox.Text;
+                    ClearValidation();
+                };
+                clipboardBox.TextChanged += (s, e) =>
+                {
+                    captured.ClipboardContent = clipboardBox.Text;
+                    ClearValidation();
+                };
+                optionalCheckbox.CheckedChanged += (s, e) => captured.IsOptional = e.Checked;
+                deleteButton.Click += (s, e) =>
                 {
                     ContentHeightChanging?.Invoke();
                     _workingSubtasks.Remove(captured);
+                    ClearValidation();
                     RebuildSubtaskList();
                 };
-                y += SubtaskRowHeight;
+
+                _subtaskRows.Add(new SubtaskEditorRow
+                {
+                    Subtask = subtask,
+                    NameBox = nameBox,
+                    ClipboardBox = clipboardBox,
+                    OptionalCheckbox = optionalCheckbox,
+                    DeleteButton = deleteButton
+                });
             }
-            UpdateConditionalVisibility();
+
+            Relayout();
         }
 
-        /// <summary>Commits the field values to the task. Called by the row's checkmark
-        /// button - this panel no longer has its own Save control.</summary>
+        private void ShowValidation(string message, TextBox focus)
+        {
+            bool changedHeight = !_validationLabel.Visible;
+            _validationLabel.Text = message;
+            _validationLabel.Visible = true;
+            if (changedHeight) ContentHeightChanging?.Invoke();
+            Relayout();
+            if (focus != null) focus.Focused = true;
+        }
+
+        private void ClearValidation()
+        {
+            if (!_validationLabel.Visible) return;
+            ContentHeightChanging?.Invoke();
+            _validationLabel.Visible = false;
+            _validationLabel.Text = "";
+            Relayout();
+        }
+
         public void Apply()
         {
+            string validationMessage = TaskEditValidation.Validate(
+                _nameBox.Text,
+                SelectedSchedule,
+                _localTimeBox.Text,
+                _durationBox.Text,
+                _countBox.Text,
+                _workingSubtasks.Count > 0,
+                _workingSubtasks.Select(subtask => subtask.Name));
+            if (validationMessage != null)
+            {
+                ShowValidation(validationMessage, FindInvalidField());
+                return;
+            }
+
             bool wasDone = _task.IsDone;
             bool hadSubtasks = _task.HasSubtasks;
             bool hadRequiredSubtasks = _task.HasRequiredSubtasks;
-            _task.Name = string.IsNullOrWhiteSpace(_nameBox.Text) ? _task.Name : _nameBox.Text.Trim();
+            _task.Name = _nameBox.Text.Trim();
             _task.Schedule = SelectedSchedule;
 
-            if (_task.Schedule == ResetScheduleType.LocalTime &&
-                TimeSpan.TryParse(_localTimeBox.Text, out var localAt) &&
-                localAt >= TimeSpan.Zero && localAt < TimeSpan.FromDays(1))
+            if (_task.Schedule == ResetScheduleType.LocalTime)
+            {
+                TimeSpan.TryParse(_localTimeBox.Text, out var localAt);
                 _task.LocalResetTime = localAt;
+            }
 
-            if (_task.Schedule == ResetScheduleType.Duration &&
-                TimeSpan.TryParse(_durationBox.Text, out var dur) && dur > TimeSpan.Zero)
-                _task.ResetDuration = dur;
+            if (_task.Schedule == ResetScheduleType.Duration)
+            {
+                TimeSpan.TryParse(_durationBox.Text, out var duration);
+                _task.ResetDuration = duration;
+            }
             _task.EnsureDurationAnchor(DateTime.UtcNow);
 
-            if (int.TryParse(_countBox.Text, out var count) && count >= 1 && count <= 999)
-                _task.TargetCount = count;
-
-            _task.ClipboardContent = string.IsNullOrWhiteSpace(_clipboardBox.Text) ? null : _clipboardBox.Text;
-            _task.Notes = string.IsNullOrWhiteSpace(_notesBox.Text) ? null : _notesBox.Text;
-
-            _task.Subtasks = _workingSubtasks
-                .Where(subtask => !string.IsNullOrWhiteSpace(subtask.Name))
-                .ToList();
-            TaskOrdering.Normalize(_task.Subtasks);
-            foreach (var s in _task.Subtasks)
+            if (_workingSubtasks.Count == 0)
             {
-                s.Name = s.Name.Trim();
-                s.ClipboardContent = string.IsNullOrWhiteSpace(s.ClipboardContent)
+                int.TryParse(_countBox.Text, out var count);
+                _task.TargetCount = count;
+            }
+
+            _task.ClipboardContent = string.IsNullOrWhiteSpace(_clipboardBox.Text)
+                ? null
+                : _clipboardBox.Text.Trim();
+            _task.Notes = string.IsNullOrWhiteSpace(_notesBox.Text)
+                ? null
+                : _notesBox.Text.Trim();
+
+            _task.Subtasks = _workingSubtasks.ToList();
+            TaskOrdering.Normalize(_task.Subtasks);
+            foreach (var subtask in _task.Subtasks)
+            {
+                subtask.Name = subtask.Name.Trim();
+                subtask.ClipboardContent = string.IsNullOrWhiteSpace(subtask.ClipboardContent)
                     ? null
-                    : s.ClipboardContent.Trim();
-                // The whole group shares one schedule - a subtask keeping its own stale
-                // LocalResetTime/ResetDuration would make its individual reset sweep
-                // (ResetEngine.ApplyResetRecursive) fire on its own timing instead of the
-                // group's, which is exactly the "subtasks don't reflect the main task"
-                // drift this schedule field belongs to.
-                s.Schedule = _task.Schedule;
-                s.LocalResetTime = _task.LocalResetTime;
-                s.ResetDuration = _task.ResetDuration;
+                    : subtask.ClipboardContent.Trim();
+                subtask.Schedule = _task.Schedule;
+                subtask.LocalResetTime = _task.LocalResetTime;
+                subtask.ResetDuration = _task.ResetDuration;
             }
             _task.ReconcileSubtaskStructure(
                 wasDone,
@@ -406,6 +682,25 @@ namespace Taskmaster.UI
             if (_task.CurrentCount > _task.TargetCount) _task.CurrentCount = _task.TargetCount;
 
             Saved?.Invoke();
+        }
+
+        private TextBox FindInvalidField()
+        {
+            if (string.IsNullOrWhiteSpace(_nameBox.Text)) return _nameBox;
+            if (SelectedSchedule == ResetScheduleType.LocalTime &&
+                (!TimeSpan.TryParse(_localTimeBox.Text, out var localAt) ||
+                 localAt < TimeSpan.Zero ||
+                 localAt >= TimeSpan.FromDays(1)))
+                return _localTimeBox;
+            if (SelectedSchedule == ResetScheduleType.Duration &&
+                (!TimeSpan.TryParse(_durationBox.Text, out var duration) ||
+                 duration <= TimeSpan.Zero))
+                return _durationBox;
+            if (_workingSubtasks.Count == 0 &&
+                (!int.TryParse(_countBox.Text, out var count) || count < 1 || count > 999))
+                return _countBox;
+            return _subtaskRows.FirstOrDefault(row => string.IsNullOrWhiteSpace(row.Subtask.Name))
+                ?.NameBox;
         }
 
         private static TodoTask CloneForEditing(TodoTask source)
